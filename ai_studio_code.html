@@ -189,6 +189,27 @@
       </div>
     </section>
 
+    <!-- DAILY BUDGET PACING REMINDER CARD (BARU: REMINDER JATAH HARIAN PER POS) -->
+    <section class="mindful-card rounded-3xl p-4 sm:p-5 mb-6 border-sage/20">
+      <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+        <div class="flex items-center gap-2.5">
+          <div class="w-8 h-8 rounded-xl bg-sage-light text-sage-dark flex items-center justify-center shrink-0">
+            <i data-lucide="bell-ring" class="w-4 h-4"></i>
+          </div>
+          <div>
+            <h3 class="text-sm font-bold text-stoneDark">Reminder Jatah Budget Harian</h3>
+            <p id="dailyReminderSubtitle" class="text-xs text-stoneMuted">Sisa kuota tiap pos dibagi sisa hari menuju gajian</p>
+          </div>
+        </div>
+        <button onclick="openModal('dailyReminderModal')" class="text-xs font-semibold px-3 py-1.5 rounded-xl bg-sage-light text-sage-dark hover:bg-sage/20 transition flex items-center gap-1">
+          <i data-lucide="sliders" class="w-3.5 h-3.5"></i>
+          <span>Atur Pos Reminder</span>
+        </button>
+      </div>
+
+      <div id="dailyReminderGrid" class="grid grid-cols-1 sm:grid-cols-3 gap-2.5"></div>
+    </section>
+
     <!-- ANTI-AMNESIA BANNER: Talangan Belum Dibayar -->
     <section id="receivablesBanner" class="hidden mb-6 rounded-3xl bg-amberSoft-light border border-amberSoft/30 p-4 sm:p-5">
       <div class="flex items-center justify-between mb-3">
@@ -479,6 +500,27 @@
   </div>
 
   <!-- ==================== 4. MODALS ==================== -->
+
+  <!-- MODAL REMINDER BUDGET HARIAN (PILIH POS & MODE HARI KERJA VS SEMUA HARI) -->
+  <div id="dailyReminderModal" class="fixed inset-0 z-40 hidden bg-stoneDark/40 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
+    <div class="bg-cream w-full max-w-lg rounded-t-3xl sm:rounded-3xl p-6 shadow-2xl border border-stoneDark/10 max-h-[92vh] overflow-y-auto">
+      <div class="flex items-center justify-between mb-4">
+        <div>
+          <h3 class="text-lg font-bold text-stoneDark">Atur Reminder Budget Harian</h3>
+          <p class="text-xs text-stoneMuted">Pilih pos anggaran mana saja yang ingin dihitung jatah aman per harinya sampai gajian</p>
+        </div>
+        <button onclick="closeModal('dailyReminderModal')" class="p-2 rounded-xl bg-sand text-stoneDark hover:bg-stoneDark/10">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+
+      <div id="dailyReminderConfigList" class="space-y-2.5 mb-5"></div>
+
+      <button onclick="saveDailyReminderSettings()" class="w-full py-3 rounded-2xl bg-sage text-white text-sm font-semibold hover:bg-sage-dark transition">
+        Simpan Pengaturan Reminder
+      </button>
+    </div>
+  </div>
 
   <!-- MODAL EDIT SINGLE POS / RANTING / TARGET -->
   <div id="editBudgetModal" class="fixed inset-0 z-40 hidden bg-stoneDark/40 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
@@ -1053,7 +1095,12 @@
         pin: '123456',
         paydayDay: 25,
         monthlyIncomePlan: 7000000,
-        salaryBank: 'KROM'
+        salaryBank: 'KROM',
+        dailyReminders: [
+          { budgetId: 'b-makan', mode: 'WEEKDAYS' },
+          { budgetId: 'b-spending', mode: 'ALL_DAYS' },
+          { budgetId: 'b-jajan', mode: 'ALL_DAYS' }
+        ]
       },
       banks: ['KROM', 'JAGO', 'BCA', 'MANDIRI', 'E-WALLET'],
       budgets: [
@@ -1105,6 +1152,14 @@
         if (!data.depoLogs) data.depoLogs = [];
         if (!data.businessLogs) data.businessLogs = [];
         if (!data.buffers) data.buffers = {};
+        if (!data.settings) data.settings = { pin: '123456', paydayDay: 25 };
+        if (!Array.isArray(data.settings.dailyReminders)) {
+          data.settings.dailyReminders = [
+            { budgetId: 'b-makan', mode: 'WEEKDAYS' },
+            { budgetId: 'b-spending', mode: 'ALL_DAYS' },
+            { budgetId: 'b-jajan', mode: 'ALL_DAYS' }
+          ];
+        }
         return data;
       } catch (e) {
         return JSON.parse(JSON.stringify(DEFAULT_SEED_DATA));
@@ -1218,6 +1273,18 @@
       renderAll();
     }
 
+    function countWeekdaysUntil(startDate, endDate) {
+      let count = 0;
+      const cur = new Date(startDate.getFullYear(), startDate.getMonth(), startDate.getDate());
+      const end = new Date(endDate.getFullYear(), endDate.getMonth(), endDate.getDate());
+      while (cur < end) {
+        const day = cur.getDay();
+        if (day !== 0 && day !== 6) count++;
+        cur.setDate(cur.getDate() + 1);
+      }
+      return Math.max(1, count);
+    }
+
     function calculatePaydayPacing() {
       const now = new Date();
       const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
@@ -1247,6 +1314,7 @@
 
       const diffTime = candidate.date.getTime() - today.getTime();
       const daysRemaining = Math.max(1, Math.ceil(diffTime / (1000 * 60 * 60 * 24)));
+      const weekdaysRemaining = countWeekdaysUntil(today, candidate.date);
 
       const operationalItems = appState.budgets.filter(b => b.category === 'KEBUTUHAN' || b.category === 'KEINGINAN');
       const operationalAlloc = operationalItems.reduce((sum, b) => sum + b.allocated, 0);
@@ -1258,6 +1326,7 @@
         paydayDate: candidate.date,
         shifted: candidate.shifted,
         daysRemaining,
+        weekdaysRemaining,
         operationalAlloc,
         operationalSpent,
         operationalRemaining,
@@ -1274,6 +1343,7 @@
 
     function renderAll() {
       renderHeroAndPacing();
+      renderDailyBudgetReminders();
       renderBankAggregator();
       renderBankFilterPills();
       renderReceivablesBanner();
@@ -1307,6 +1377,86 @@
       document.getElementById('totalLiquidityDisplay').textContent = formatRupiah(pocketsTotal + buffersTotal);
       document.getElementById('remainingOperationalDisplay').textContent = formatRupiah(pacing.operationalRemaining);
       document.getElementById('bufferFundDisplay').textContent = formatRupiah(buffersTotal);
+    }
+
+    function renderDailyBudgetReminders() {
+      const pacing = calculatePaydayPacing();
+      const reminders = appState.settings.dailyReminders || [];
+      const grid = document.getElementById('dailyReminderGrid');
+      document.getElementById('dailyReminderSubtitle').textContent =
+        `Menuju gajian: ${pacing.daysRemaining} hari kalender (${pacing.weekdaysRemaining} hari kerja)`;
+
+      const activeCards = reminders.map(rem => {
+        const b = appState.budgets.find(x => x.id === rem.budgetId);
+        if (!b) return '';
+        const remaining = Math.max(0, b.allocated - b.spent);
+        const divisor = rem.mode === 'WEEKDAYS' ? pacing.weekdaysRemaining : pacing.daysRemaining;
+        const perDay = Math.floor(remaining / Math.max(1, divisor));
+        const modeLabel = rem.mode === 'WEEKDAYS' ? `${divisor} hr kerja` : `${divisor} hari`;
+
+        return `
+          <div class="rounded-2xl bg-cream border border-stoneDark/10 p-3.5 flex flex-col justify-between">
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-xs font-bold text-stoneDark truncate">${escapeHtml(b.name)}</span>
+              <span class="text-[10px] font-semibold px-2 py-0.5 rounded-md bg-sage-light text-sage-dark shrink-0">${modeLabel}</span>
+            </div>
+            <div class="mt-2">
+              <span class="text-base font-bold tabular-nums text-sage-dark">${formatRupiah(perDay)}</span>
+              <span class="text-[11px] text-stoneMuted"> / hari</span>
+            </div>
+            <p class="text-[10px] text-stoneMuted mt-1 tabular-nums">Sisa pos: ${formatRupiah(remaining)}</p>
+          </div>
+        `;
+      }).filter(Boolean);
+
+      if (activeCards.length === 0) {
+        grid.innerHTML = `<p class="text-xs text-stoneMuted col-span-3">Belum ada pos dipilih. Klik <b>Atur Pos Reminder</b> untuk memilih pos seperti Makan Siang atau Spending.</p>`;
+      } else {
+        grid.innerHTML = activeCards.join('');
+      }
+    }
+
+    function openDailyReminderModal() {
+      const reminders = appState.settings.dailyReminders || [];
+      const operationalBudgets = appState.budgets.filter(b => b.category === 'KEBUTUHAN' || b.category === 'KEINGINAN');
+
+      document.getElementById('dailyReminderConfigList').innerHTML = operationalBudgets.map(b => {
+        const found = reminders.find(r => r.budgetId === b.id);
+        const checked = !!found;
+        const mode = found ? found.mode : (b.pocket.toUpperCase().includes('WEEKDAY') ? 'WEEKDAYS' : 'ALL_DAYS');
+
+        return `
+          <div class="p-3 rounded-2xl bg-white border border-stoneDark/10 flex items-center justify-between gap-3">
+            <label class="flex items-center gap-2.5 cursor-pointer min-w-0">
+              <input type="checkbox" class="rem-check w-4 h-4 rounded accent-sage" data-id="${b.id}" ${checked ? 'checked' : ''} />
+              <div class="min-w-0">
+                <span class="text-xs font-bold text-stoneDark block truncate">${escapeHtml(b.name)}</span>
+                <span class="text-[10px] text-stoneMuted">Sisa: ${formatRupiah(Math.max(0, b.allocated - b.spent))}</span>
+              </div>
+            </label>
+            <select class="rem-mode h-9 px-2.5 rounded-xl bg-cream border border-stoneDark/15 text-[11px] font-semibold text-stoneDark" data-id="${b.id}">
+              <option value="ALL_DAYS" ${mode === 'ALL_DAYS' ? 'selected' : ''}>Semua Hari</option>
+              <option value="WEEKDAYS" ${mode === 'WEEKDAYS' ? 'selected' : ''}>Hari Kerja (Sen-Jum)</option>
+            </select>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function saveDailyReminderSettings() {
+      const updated = [];
+      document.querySelectorAll('.rem-check').forEach(cb => {
+        if (cb.checked) {
+          const id = cb.dataset.id;
+          const modeEl = document.querySelector(`.rem-mode[data-id="${id}"]`);
+          updated.push({ budgetId: id, mode: modeEl ? modeEl.value : 'ALL_DAYS' });
+        }
+      });
+      appState.settings.dailyReminders = updated;
+      saveState();
+      closeModal('dailyReminderModal');
+      renderDailyBudgetReminders();
+      showToast('Reminder budget harian diperbarui');
     }
 
     function renderBankAggregator() {
@@ -1416,6 +1566,9 @@
 
     function renderBudgets() {
       const fairPct = getFairPaceRatio();
+      const pacing = calculatePaydayPacing();
+      const reminders = appState.settings.dailyReminders || [];
+
       const categories = [
         { key: 'KEBUTUHAN', title: 'Kebutuhan', subtitle: 'Operasional harian & tagihan wajib', badgeColor: 'bg-sage-light text-sage-dark' },
         { key: 'KEINGINAN', title: 'Keinginan', subtitle: 'Gaya hidup, jajan & apresiasi diri', badgeColor: 'bg-terracotta-light text-terracotta-dark' },
@@ -1440,6 +1593,15 @@
             ? `<span class="block text-[10px] text-sage-dark font-semibold tabular-nums">Target: ${formatShortRupiah(b.target)}</span>`
             : '';
 
+          const remObj = reminders.find(r => r.budgetId === b.id);
+          const dailyHint = (b.category !== 'SAVINGS' && remaining > 0)
+            ? (() => {
+                const div = remObj && remObj.mode === 'WEEKDAYS' ? pacing.weekdaysRemaining : pacing.daysRemaining;
+                const dailyVal = Math.floor(remaining / Math.max(1, div));
+                return `<span class="text-[10px] text-sage-dark font-semibold tabular-nums">~${formatShortRupiah(dailyVal)}/hr</span>`;
+              })()
+            : '';
+
           return `
             <div class="mindful-card rounded-2xl p-4 transition hover:border-stoneDark/20">
               <div class="flex items-start justify-between gap-2 mb-2">
@@ -1459,6 +1621,7 @@
                   <span class="text-sm font-bold tabular-nums ${isOver ? 'text-terracotta' : 'text-stoneDark'}">${formatRupiah(remaining)}</span>
                   <span class="block text-[10px] text-stoneMuted tabular-nums">budget ${formatRupiah(b.allocated)}</span>
                   ${targetLine}
+                  ${dailyHint}
                 </div>
               </div>
 
@@ -1644,6 +1807,7 @@
       if (!confirm(`Hapus pos "${b.name}"? Riwayat transaksi lama tetap tersimpan.`)) return;
 
       appState.budgets = appState.budgets.filter(x => x.id !== id);
+      appState.settings.dailyReminders = (appState.settings.dailyReminders || []).filter(r => r.budgetId !== id);
       saveState();
       closeModal('editBudgetModal');
       renderAll();
@@ -2247,10 +2411,8 @@
       const newNote = document.getElementById('editTxNote').value.trim();
       if (isNaN(newAmount) || newAmount <= 0) return;
 
-      // 1. Kembalikan efek transaksi lama ke saldo & spent
       revertTxEffect(tx);
 
-      // 2. Terapkan transaksi yang sudah diedit
       tx.date = dateInputToIso(newDateStr);
       tx.amount = newAmount;
       tx.note = newNote;
@@ -2347,6 +2509,8 @@
         document.getElementById('logDepoDate').value = todayLocalStr();
       } else if (id === 'manageBanksModal') {
         renderManageBanksList();
+      } else if (id === 'dailyReminderModal') {
+        openDailyReminderModal();
       }
       document.getElementById(id).classList.remove('hidden');
       lucide.createIcons();
@@ -2688,6 +2852,13 @@
           if (!appState.depoLogs) appState.depoLogs = [];
           if (!appState.businessLogs) appState.businessLogs = [];
           if (!appState.buffers) appState.buffers = {};
+          if (!Array.isArray(appState.settings.dailyReminders)) {
+            appState.settings.dailyReminders = [
+              { budgetId: 'b-makan', mode: 'WEEKDAYS' },
+              { budgetId: 'b-spending', mode: 'ALL_DAYS' },
+              { budgetId: 'b-jajan', mode: 'ALL_DAYS' }
+            ];
+          }
           saveState();
           closeModal('settingsModal');
           renderAll();
